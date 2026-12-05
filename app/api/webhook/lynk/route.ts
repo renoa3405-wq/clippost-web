@@ -147,8 +147,9 @@ export async function POST(request: Request) {
 
       const customerEmail = body.data?.message_data?.customer?.email;
       const items = body.data?.message_data?.items;
-      // Produk Sribuklip di toko yang sama bukan urusan ClipPost ("Sribuklip Pro" jangan sampai jadi ClipPost PRO)
-      const item = Array.isArray(items) ? items.find((i: any) => i?.title && !/sribuklip/i.test(String(i.title))) : null;
+      // Produk Sribuklip dan Motionable di toko yang sama bukan urusan ClipPost ("Motionable Pro" jangan sampai jadi
+      // ClipPost PRO). Pintu masuk Sribuklip sudah memisahkannya; ini pengaman kalau tetap nyasar ke sini.
+      const item = Array.isArray(items) ? items.find((i: any) => i?.title && !/sribuklip|motionable/i.test(String(i.title))) : null;
       const productTitle = item ? String(item.title) : '';
       if (item) await recordOrder(body, productTitle);
 

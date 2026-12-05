@@ -18,7 +18,7 @@ function normalizePhone(raw: string | null | undefined): string | null {
 // "AyoClip android/mobile", "CANCLIP PRO" = sekali bayar seumur hidup (di database tercatat Pro). null = bukan produk
 // ClipPost (Sribuklip, atau produk tes seperti "test", "wdregrwge", "Bukan untuk dibeli") dan tidak dicatat.
 function orderKind(title: string): string | null {
-  if (/sribuklip/i.test(title)) return null;
+  if (/sribuklip|motionable/i.test(title)) return null;   // produk app lain di toko Lynk yang sama
   if (/tempel\s*link|paste\s*link/i.test(title)) return "paste_link";
   if (/\bupdate\b/i.test(title)) return "update";
   const upper = title.toUpperCase();
