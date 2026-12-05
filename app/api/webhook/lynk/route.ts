@@ -99,8 +99,10 @@ async function addTodo(title: string, detail: string, email: string) {
 
 // Tanda tangan Lynk (dokumentasi: documenter.getpostman.com/view/3211564/2sB2cVf2Kp):
 //   X-Lynk-Signature = sha256_hex(grandTotal + refId + message_id + merchantKey)
-// Toko Lynk dipakai bersama Sribuklip: Lynk mengirim ke webhook Sribuklip, yang meneruskan body + tanda tangan
-// aslinya ke sini. Merchant key-nya sama (LYNK_MERCHANT_KEY di Vercel = merchant key toko Lynk).
+// Webhook ini PINTU MASUK toko Lynk (Sribuklip dan pintu masuk lamanya di Supabase Sribuklip sudah dihapus 5 Des 2026).
+// Toko yang sama juga menjual app Motionable: pesanan berjudul "Motionable" diteruskan utuh (body mentah + tanda
+// tangan asli) ke function lynk Motionable, yang memeriksa tanda tangannya sendiri dengan merchant key yang sama.
+const MOTIONABLE_WEBHOOK_URL = process.env.MOTIONABLE_WEBHOOK_URL || 'https://akiycjsgbryrgctrjbiy.supabase.co/functions/v1/lynk';
 function verifyLynkSignature(raw: string, body: any, signature: string, merchantKey: string): boolean {
   const m = body?.data?.message_data;
   const refId = m?.refId;
@@ -142,13 +144,31 @@ export async function POST(request: Request) {
 
     console.log("🔥 WEBHOOK MASUK DARI LYNK:", body?.data?.message_data?.refId ?? '');
 
+    // Pesanan Motionable diteruskan dulu. Kalau Motionable tidak menjawab 2xx, jawab 502 supaya Lynk mengirim ulang
+    // (bagian ClipPost aman diproses ulang: order dicatat per ref_id, aktivasi berupa upsert/update).
+    const allTitles: string[] = (Array.isArray(body?.data?.message_data?.items) ? body.data.message_data.items : [])
+      .map((i: any) => String(i?.title ?? ''));
+    if (allTitles.some((t) => /motionable/i.test(t))) {
+      const fwd = await fetch(MOTIONABLE_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Lynk-Signature': signature },
+        body: raw,
+        signal: AbortSignal.timeout(15_000),
+      }).catch((e) => { console.error("❌ Teruskan ke Motionable gagal:", e); return null; });
+      if (!fwd?.ok) {
+        console.error("❌ Motionable menolak pesanan:", fwd?.status, body?.data?.message_data?.refId ?? '');
+        return NextResponse.json({ success: false, status: "motionable" }, { status: 502 });
+      }
+      console.log("➡️ Diteruskan ke Motionable:", body?.data?.message_data?.refId ?? '', await fwd.text().catch(() => ''));
+    }
+
     // 2. Filter Event
     if (body.event === "payment.received" && body.data?.message_action === "SUCCESS") {
 
       const customerEmail = body.data?.message_data?.customer?.email;
       const items = body.data?.message_data?.items;
       // Produk Sribuklip dan Motionable di toko yang sama bukan urusan ClipPost ("Motionable Pro" jangan sampai jadi
-      // ClipPost PRO). Pintu masuk Sribuklip sudah memisahkannya; ini pengaman kalau tetap nyasar ke sini.
+      // ClipPost PRO). Pesanan Motionable sudah diteruskan di atas; di sini dilewati.
       const item = Array.isArray(items) ? items.find((i: any) => i?.title && !/sribuklip|motionable/i.test(String(i.title))) : null;
       const productTitle = item ? String(item.title) : '';
       if (item) await recordOrder(body, productTitle);
